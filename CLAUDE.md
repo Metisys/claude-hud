@@ -12,6 +12,7 @@ npm run typecheck                  # tsc, noEmit
 npm run test:update-snapshots      # regenerate tests/golden/expected.txt after an intended output change
 echo '{"model":{"display_name":"Opus"},"context_window":{"used_percentage":45,"context_window_size":200000}}' | node hud.mjs
 node hud.mjs doctor                # the /hud skill's subcommands: doctor, schema, preview, set, report, install
+node scripts/hud-preview.mjs --help   # sample HUD with every account row type, to compare bars, options and fonts
 node verify/run.mjs corpus escape arch   # some of the owner's checks that gate every PR (verify.yml runs all of them)
 ```
 
