@@ -45,6 +45,11 @@ test('the option switches map to config keys, and --set wins', () => {
   assert.ok(!plain(['--emoji', 'off'])[1].includes('⏱️'));
 });
 
+test('the labels follow config.language, as in a real render', () => {
+  assert.ok(!plain(['--set', 'language=zh']).some((l) => l.startsWith('Context')), 'zh has no English Context label');
+  assert.ok(plain([]).some((l) => l.startsWith('Context')), 'en is back for the next render');
+});
+
 test('--width wraps or cuts the rows to that width', () => {
   const out = plain(['--width', '80']).slice(1);
   for (const line of out) assert.ok([...line].length <= 80, line);

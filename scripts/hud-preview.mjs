@@ -18,6 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderLines } from '../src/render/index.ts';
 import { checkValue, loadConfigFiles, mergeConfig, mergeOverrides } from '../src/config.ts';
+import { setLanguage } from '../src/i18n/index.ts';
 
 // colors.barFilled / colors.barEmpty pairs. Each is one cell wide.
 export const BARS = {
@@ -200,6 +201,8 @@ export function previewLines(opts, { base = {}, files = [], now = Date.now(), co
     const raw = structuredClone(base);
     for (const [key, value] of assignments(opts, bar)) setPath(raw, key, value);
     const config = mergeConfig(raw);
+    // The labels follow config.language, as in a real render (src/main.ts).
+    setLanguage(config.language);
     if (bars.length > 1) out.push('', `## --bar ${bar}  (${BARS[bar].join(' ')})`);
     out.push(...renderLines(sampleContext(config, now), width, now));
   }
