@@ -3,7 +3,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { BARS, GLYPHS, assignments, glyphRows, parseArgs, previewLines } from '../scripts/hud-preview.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { BARS, GLYPHS, assignments, glyphRows, parseArgs, previewLines, userConfig } from '../scripts/hud-preview.mjs';
 
 process.env.TZ = 'UTC';
 const NOW = Date.UTC(2026, 11, 8, 12, 0);
@@ -85,4 +88,33 @@ test('the script runs as a command and reads no config with --defaults', () => {
   const out = execFileSync(process.execPath, [script, '--defaults', '--no-color', '--width', '120'], { encoding: 'utf8', env: { ...process.env, HOME: '/nonexistent' } });
   assert.match(out, /config: defaults/);
   assert.match(out, /^Claude ▶ GAO/m);
+});
+
+test('the account display keys hide their rows, as in a real render; --accounts off shows the usage line', () => {
+  const noClaude = plain(['--set', 'display.showAccountUsage=false']);
+  assert.ok(!noClaude.some((l) => l.startsWith('Claude')), 'no Claude rows');
+  assert.ok(noClaude.some((l) => l.startsWith('Codex')), 'Codex rows stay');
+  assert.ok(noClaude.some((l) => l.includes('Usage')), 'the usage line is back');
+  const off = plain(['--accounts', 'off']);
+  assert.ok(!off.some((l) => l.startsWith('Claude') || l.startsWith('Codex')));
+});
+
+test('--time and --pace change the usage line', () => {
+  const usage = (argv) => plain(['--accounts', 'off', ...argv]).filter((l) => l.includes('Usage')).join('\n');
+  assert.notEqual(usage(['--time', 'absolute']), usage(['--time', 'relative']));
+  assert.match(usage(['--pace', 'on']), /▲/);
+  assert.doesNotMatch(usage(['--pace', 'off']), /▲/);
+});
+
+test('the config files are found as the HUD finds them: CLAUDE_CONFIG_DIR is trimmed and ~ expands', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'hud-preview-'));
+  try {
+    fs.mkdirSync(path.join(home, 'cfg'));
+    fs.writeFileSync(path.join(home, 'cfg', 'claude-hud.json'), JSON.stringify({ colors: { barFilled: '#' } }));
+    const found = userConfig(false, { HOME: home, CLAUDE_CONFIG_DIR: ' ~/cfg ' });
+    assert.deepEqual(found.files, [path.join(home, 'cfg', 'claude-hud.json')]);
+    assert.equal(found.base.colors.barFilled, '#');
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });

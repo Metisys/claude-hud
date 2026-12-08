@@ -13,12 +13,12 @@
 // (the desktop app keeps it in its own settings store), so --font only names the font in the header
 // and prints where to set it. Run with --help for every option.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderLines } from '../src/render/index.ts';
 import { checkValue, loadConfigFiles, mergeConfig, mergeOverrides } from '../src/config.ts';
 import { setLanguage } from '../src/i18n/index.ts';
+import { claudePaths } from '../collector.mjs';
 
 // colors.barFilled / colors.barEmpty pairs. Each is one cell wide.
 export const BARS = {
@@ -41,15 +41,16 @@ const HELP = `Usage: node scripts/hud-preview.mjs [options]
 
 Prints the HUD with fixed sample data: the context line, two Claude account rows
 (one served with a window-full forecast, one parked) and two Codex rows (one served,
-one unavailable).
+one unavailable). The Claude account rows replace the usage line.
 
   --bar <blocks|shades|braille|ascii|all>  bar glyphs (colors.barFilled/barEmpty); all = one sample per preset
   --emoji <on|off>          on shows the session time, the HUD's one emoji (⏱️); default off
   --width <n>               columns to render at (default: this terminal, else 120)
+  --accounts <on|off>       the account rows (display.showAccountUsage and showCodexUsage); default on
   --layout <expanded|compact>
   --value <percent|remaining>   usage numbers as used or remaining
-  --time <relative|absolute|both>  reset times on the usage line
-  --pace <on|off>           colour and ▲ for usage windows on track to run out
+  --time <relative|absolute|both>  reset times on the usage line (shows with --accounts off)
+  --pace <on|off>           colour and ▲ on the usage line (shows with --accounts off)
   --set key=value           any config key (see: node hud.mjs schema); repeat for more
   --defaults                start from the default config, not your config files
   --glyphs                  add a test row per glyph group: every glyph must sit
@@ -60,7 +61,7 @@ one unavailable).
 
 /** Parses argv into options. Throws an Error with a message for the user on a bad argument. */
 export function parseArgs(argv) {
-  const opts = { set: [], bar: null, emoji: null, width: null, layout: null, value: null, time: null, pace: null, defaults: false, glyphs: false, font: null, color: true, help: false };
+  const opts = { set: [], accounts: 'on', bar: null, emoji: null, width: null, layout: null, value: null, time: null, pace: null, defaults: false, glyphs: false, font: null, color: true, help: false };
   const take = (i, name) => {
     if (i + 1 >= argv.length) throw new Error(`${name} needs a value`);
     return argv[i + 1];
@@ -78,6 +79,7 @@ export function parseArgs(argv) {
       case '--no-color': opts.color = false; break;
       case '--bar': opts.bar = oneOf(arg, take(i++, arg), [...Object.keys(BARS), 'all']); break;
       case '--emoji': opts.emoji = oneOf(arg, take(i++, arg), ['on', 'off']); break;
+      case '--accounts': opts.accounts = oneOf(arg, take(i++, arg), ['on', 'off']); break;
       case '--pace': opts.pace = oneOf(arg, take(i++, arg), ['on', 'off']); break;
       case '--layout': opts.layout = oneOf(arg, take(i++, arg), ['expanded', 'compact']); break;
       case '--value': opts.value = oneOf(arg, take(i++, arg), ['percent', 'remaining']); break;
@@ -117,7 +119,7 @@ function setPath(target, key, value) {
 
 /** The config assignments the options ask for, in order; --set comes last so it wins. */
 export function assignments(opts, bar = opts.bar) {
-  const out = [['display.showAccountUsage', true], ['display.showCodexUsage', true]];
+  const out = [['display.showAccountUsage', opts.accounts === 'on'], ['display.showCodexUsage', opts.accounts === 'on']];
   if (bar && bar !== 'all') out.push(['colors.barFilled', BARS[bar][0]], ['colors.barEmpty', BARS[bar][1]]);
   if (opts.emoji) out.push(['display.showDuration', opts.emoji === 'on']);
   if (opts.layout) out.push(['lineLayout', opts.layout]);
@@ -136,17 +138,16 @@ export function assignments(opts, bar = opts.bar) {
   return out;
 }
 
-/** The user's config files, as the HUD finds them, or nothing with --defaults. */
-function userConfig(defaults) {
+/** The user's config files, found as the HUD finds them (collector.mjs), or nothing with --defaults. */
+export function userConfig(defaults, env = process.env) {
   if (defaults) return { base: {}, files: [] };
-  const dir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
-  const paths = { config: path.join(dir, 'plugins', 'claude-hud', 'config.json'), override: path.join(dir, 'claude-hud.json') };
-  const loaded = loadConfigFiles(paths);
-  const files = [paths.config, paths.override].filter((file) => fs.existsSync(file));
+  const { configPath, overridePath } = claudePaths(env);
+  const loaded = loadConfigFiles({ config: configPath, override: overridePath });
+  const files = [configPath, overridePath].filter((file) => fs.existsSync(file));
   return { base: mergeOverrides(loaded.base, loaded.override), files };
 }
 
-/** A fixed session: every account row type the HUD has. */
+/** A fixed session: every account row type the HUD has. As in src/main.ts, each account source shows only when its display key is on. */
 export function sampleContext(config, now) {
   const at = (minutes) => new Date(now + minutes * MIN);
   const win = (percent, resetMin, fullMin = null) => ({ percent, resetAt: at(resetMin), fullAt: fullMin === null ? null : at(fullMin) });
@@ -163,11 +164,11 @@ export function sampleContext(config, now) {
     gitStatus: { branch: 'main', isDirty: true, ahead: 0, behind: 0 },
     usageData: { fiveHour: 62, sevenDay: 48, fiveHourResetAt: at(130), sevenDayResetAt: at(6600) },
     accounts: {
-      claude: [
+      claude: !config.display.showAccountUsage ? null : [
         { name: 'GAO', at: now, served: true, blockedForS: 0, fiveHour: win(62, 130, 65), sevenDay: win(48, 6600, 2640) },
         { name: 'GAO2', at: now, served: false, blockedForS: 93_600, fiveHour: win(0, 295), sevenDay: win(100, 1560) },
       ],
-      codex: {
+      codex: !config.display.showCodexUsage ? null : {
         fetchedAt: now,
         accounts: [
           { name: 'gao@example.com', at: now, served: true, fiveHour: win(20, 100), sevenDay: win(46, 6600), limitReached: null, unavailable: null },
