@@ -4,6 +4,9 @@ All notable changes to Claude HUD will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- `scripts/hud-preview.mjs` prints the HUD with fixed sample data (context, Claude and Codex account rows: served, forecast, parked, unavailable), to compare bar glyphs (`--bar blocks|shades|braille|ascii|all`), display options (`--emoji`, `--width`, `--layout`, `--value`, `--time`, `--pace`, `--set key=value`) and terminal fonts (`--glyphs` test rows, `--font` label). It writes nothing; Orca 1.4.291 has no CLI to set its terminal font.
+
 ## [0.15.6] - 2026-11-18 (Metisys fork)
 
 ### Fixed
